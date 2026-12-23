@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "verigate": {
+      "command": "F:\\truth-ai\\code\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "verigate", "mcp"],
+      "cwd": "F:\\truth-ai\\code"
+    }
+  }
+}
