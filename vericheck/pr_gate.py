@@ -21,6 +21,7 @@ from .api_contract import compare_api_contracts
 from .attestation import create_attestation
 from .fsm_checker import verify_fsm
 from .pitfalls import scan_pitfalls
+from .race_checker import scan_race_conditions
 from .secrets_scanner import scan_secrets
 from .ts_audit import scan_ts_project
 from .vibe_diff import analyze_vibe_diff
@@ -123,7 +124,7 @@ def run_pr_gate(
         )
     )
     for f in sec_highs[:5]:
-        blockers.append(f"[secrets] {f.kind} @ `{Path(f.file).name}:{f.line}`")
+        blockers.append(f"[secrets] {f.kind} @ `{Path(f.file_path).name}:{f.lineno}`")
 
     # 5. Python Pitfalls
     pit = scan_pitfalls(root)
@@ -138,7 +139,22 @@ def run_pr_gate(
         )
     )
     for f in pit_highs[:5]:
-        blockers.append(f"[pitfalls] {f.kind} @ `{Path(f.file).name}:{f.line}` — {f.detail}")
+        blockers.append(f"[pitfalls] {f.kind} @ `{Path(f.file_path).name}:{f.lineno}` — {f.detail}")
+
+    # 5b. Concurrency Races & Double-Spend TOCTOU
+    rc = scan_race_conditions(root)
+    rc_highs = [f for f in rc.findings if f.severity == "HIGH"]
+    gates.append(
+        GateCheckSummary(
+            gate="Concurrency Races",
+            passed=rc.passed,
+            high_findings=len(rc_highs),
+            total_findings=len(rc.findings),
+            summary=f"{rc.files_scanned} py file(s) scanned",
+        )
+    )
+    for f in rc_highs[:5]:
+        blockers.append(f"[race-check] {f.kind} @ `{Path(f.file).name}:{f.line}` — {f.detail}")
 
     # 6. Optional FSM Model Check
     if fsm_path is not None:

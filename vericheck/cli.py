@@ -22,6 +22,7 @@ from .fsm_checker import verify_fsm
 from .guardrail import FormalPolicyGuard
 from .hooks import install_pre_commit_hook
 from .html_reporter import render_benchmark_html, render_scan_html, save_html_report
+from .lsp_server import run_lsp_server
 from .mcp_server import run_stdio_server
 from .metamorphic import AVAILABLE_RELATIONS, run_metamorphic_check
 from .models import Verdict
@@ -29,6 +30,7 @@ from .mutator import run_mutation_test
 from .numerical import check_numerical_stability
 from .pitfalls import scan_pitfalls
 from .pr_gate import run_pr_gate
+from .race_checker import scan_race_conditions
 from .reporter import (
     format_markdown_summary,
     format_scan_terminal,
@@ -815,6 +817,17 @@ def _cmd_pr_gate(args: argparse.Namespace) -> int:
     return 0 if rep.passed else 1
 
 
+def _cmd_race_check(args: argparse.Namespace) -> int:
+    rep = scan_race_conditions(args.target)
+    print("=" * 72)
+    print(f"VeriGate Concurrency Race & Double-Spend Audit : {rep.target_path} ({rep.elapsed_seconds}s)")
+    print(f"Files: {rep.files_scanned} | Findings: {len(rep.findings)} | Verdict: {'PASS' if rep.passed else 'BLOCKED'}")
+    for f in rep.findings:
+        print(f"  - [{f.severity}] {f.kind} @ {f.file}:{f.line} ({f.function}): {f.detail}")
+    print("=" * 72)
+    return 0 if rep.passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vericheck",
@@ -1106,6 +1119,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr.add_argument("--fsm", default=None, help="Optional FSM JSON/Python file")
     p_pr.add_argument("--md-out", default=None, help="Optional path to save PR Markdown comment")
     p_pr.set_defaults(handler=_cmd_pr_gate)
+
+    p_rc = sub.add_parser("race-check", help="Read-only concurrency race condition & double-spend/oversell TOCTOU detector")
+    p_rc.add_argument("target", nargs="?", default=".", help="Target Python file or directory")
+    p_rc.set_defaults(handler=_cmd_race_check)
+
+    p_lsp = sub.add_parser("lsp", help="Run VeriGate as a zero-dependency Language Server (LSP 3.17) over stdio")
+    p_lsp.set_defaults(handler=lambda _args: run_lsp_server())
 
     p_mcp = sub.add_parser("mcp", help="Run VeriCheck as a local stdio MCP server for coding agents")
     p_mcp.set_defaults(handler=lambda _args: run_stdio_server())

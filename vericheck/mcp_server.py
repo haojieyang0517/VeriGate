@@ -31,11 +31,13 @@ from .dead_code import scan_dead_code
 from .equiv import check_equivalence
 from .fsm_checker import verify_fsm
 from .guardrail import FormalPolicyGuard
+from .lsp_server import diagnose_document
 from .metamorphic import run_metamorphic_check
 from .mutator import run_mutation_test
 from .numerical import check_numerical_stability
 from .pitfalls import scan_pitfalls
 from .pr_gate import run_pr_gate
+from .race_checker import scan_race_conditions
 from .scanner import scan_project
 from .secrets_scanner import scan_secrets
 from .spec_miner import mine_specifications
@@ -487,6 +489,29 @@ TOOLS_MANIFEST: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "vericheck_race_check",
+        "description": "Read-only AST scan for concurrency race conditions, async TOCTOU double-spend/oversell, and unsynchronized shared-state mutations.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"target_path": {"type": "string"}},
+            "required": ["target_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_lsp_diagnose",
+        "description": "Run fast LSP-style inline diagnostics (line ranges + severity + message) on a single Python or TypeScript file.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "text": {"type": "string"},
+            },
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -708,6 +733,13 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             base_ref=arguments.get("base_ref", "HEAD"),
             fsm_path=arguments.get("fsm_path"),
         ).to_dict()
+
+    if name == "vericheck_race_check":
+        return scan_race_conditions(arguments["target_path"]).to_dict()
+
+    if name == "vericheck_lsp_diagnose":
+        diags = diagnose_document(arguments["file_path"], text=arguments.get("text"))
+        return {"file_path": arguments["file_path"], "count": len(diags), "diagnostics": diags}
 
     raise ValueError(f"Unknown tool: {name}")
 

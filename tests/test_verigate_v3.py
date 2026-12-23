@@ -267,7 +267,7 @@ def test_cli_and_mcp_v3_integration(tmp_path: Path) -> None:
     assert r_pr.returncode == 0
     assert "VeriGate PR Trust Passport" in r_pr.stdout
 
-    assert len(TOOLS_MANIFEST) == 33
+    assert len(TOOLS_MANIFEST) == 35
     names = {t["name"] for t in TOOLS_MANIFEST}
     assert {"vericheck_fsm_check", "vericheck_api_contract", "vericheck_ts_audit", "vericheck_pr_gate"} <= names
 

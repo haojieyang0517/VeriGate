@@ -43,7 +43,7 @@ BUGGY_BSEARCH = REPO_ROOT / "samples" / "binary_search_bug_boundary.py"
 
 def test_version_and_exports() -> None:
     assert vericheck.__app_name__ == "VeriGate"
-    assert vericheck.__version__ == "3.0.0"
+    assert vericheck.__version__ == "4.0.0"
 
 
 def test_guardrail_audit_sample_policy_passes() -> None:
@@ -400,7 +400,7 @@ def test_cli_policy_and_repair_commands(tmp_path: Path) -> None:
 
 
 def test_mcp_server_has_25_tools_and_v1_calls_work() -> None:
-    assert len(TOOLS_MANIFEST) == 33
+    assert len(TOOLS_MANIFEST) == 35
     tool_names = {t["name"] for t in TOOLS_MANIFEST}
     assert "vericheck_policy_audit" in tool_names
     assert "vericheck_policy_check" in tool_names

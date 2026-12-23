@@ -318,8 +318,8 @@ def test_cli_and_mcp_v2_integration(tmp_path: Path) -> None:
     assert r_lock.returncode == 0
     assert "LOCK_INTACT" in r_lock.stdout
 
-    # MCP: 33 tools registered & v2 calls succeed
-    assert len(TOOLS_MANIFEST) == 33
+    # MCP: 35 tools registered & v2 calls succeed
+    assert len(TOOLS_MANIFEST) == 35
     names = {t["name"] for t in TOOLS_MANIFEST}
     assert {"vericheck_init_vibe", "vericheck_specify", "vericheck_vibe_diff", "vericheck_web_audit"} <= names
 
