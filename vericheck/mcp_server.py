@@ -24,9 +24,11 @@ from .attestation import create_attestation, verify_receipt
 from .audit_all import run_full_audit
 from .autofix import run_autofix
 from .backends import get_backend, list_backends_status
+from .cegis import run_cegis_repair
 from .complexity import measure_big_o, scan_redos
 from .dead_code import scan_dead_code
 from .equiv import check_equivalence
+from .guardrail import FormalPolicyGuard
 from .metamorphic import run_metamorphic_check
 from .mutator import run_mutation_test
 from .numerical import check_numerical_stability
@@ -338,6 +340,44 @@ TOOLS_MANIFEST: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "vericheck_policy_audit",
+        "description": "Audit an AI Agent JSON policy with Z3 SMT solver for logical contradictions and safety bypass loopholes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"policy_path": {"type": "string"}},
+            "required": ["policy_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_policy_check",
+        "description": "Evaluate a concrete AI Agent tool call against a Z3 formal policy guardrail (ALLOWED / BLOCKED + optional receipt).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "policy_path": {"type": "string"},
+                "tool": {"type": "string"},
+                "arguments": {"type": "object"},
+                "emit_receipt": {"type": "boolean", "default": True},
+            },
+            "required": ["policy_path", "tool", "arguments"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_repair_packet",
+        "description": "Generate a spec-locked CEGIS counterexample Repair Packet for a faulty Python file to guide automated repair.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "spec_name": {"type": "string"},
+            },
+            "required": ["file_path", "spec_name"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -495,6 +535,23 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
     if name == "vericheck_fix_preview":
         return run_autofix(arguments["target_path"], apply=False).to_dict()
+
+    if name == "vericheck_policy_audit":
+        return FormalPolicyGuard.from_json_file(arguments["policy_path"]).audit_policy().to_dict()
+
+    if name == "vericheck_policy_check":
+        guard = FormalPolicyGuard.from_json_file(arguments["policy_path"])
+        return guard.check_action(
+            tool=arguments["tool"],
+            arguments=dict(arguments["arguments"]),
+            emit_receipt=bool(arguments.get("emit_receipt", True)),
+        ).to_dict()
+
+    if name == "vericheck_repair_packet":
+        return run_cegis_repair(
+            file_path=arguments["file_path"],
+            spec_name=arguments["spec_name"],
+        ).to_dict()
 
     raise ValueError(f"Unknown tool: {name}")
 

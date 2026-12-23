@@ -13,9 +13,11 @@ from .audit_all import format_full_audit_terminal, run_full_audit
 from .autofix import run_autofix
 from .backends import get_backend, list_backends_status
 from .baseline import compare_against_baseline, save_baseline
+from .cegis import run_cegis_repair
 from .complexity import measure_big_o, scan_redos
 from .dead_code import scan_dead_code
 from .equiv import check_equivalence
+from .guardrail import FormalPolicyGuard
 from .hooks import install_pre_commit_hook
 from .html_reporter import render_benchmark_html, render_scan_html, save_html_report
 from .mcp_server import run_stdio_server
@@ -597,6 +599,68 @@ def _cmd_fix(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_policy_audit(args: argparse.Namespace) -> int:
+    guard = FormalPolicyGuard.from_json_file(args.policy)
+    res = guard.audit_policy()
+    print("=" * 72)
+    print(f"Z3 Policy Formal Audit : {args.policy} ({res.elapsed_seconds:.3f}s)")
+    print(f"Policy Consistent      : {res.consistent}")
+    print(f"Safety Assertions      : {'PROVEN (0 loopholes)' if res.safety_verified else f'REFUTED ({len(res.loopholes)} loophole(s))'}")
+    for lp in res.loopholes:
+        print(f"  [LOOPHOLE] {lp['assertion']}: {lp['description']}")
+        print(f"             Bypass Input: {lp['bypass_counterexample']}")
+    print("=" * 72)
+    return 0 if res.safety_verified else 1
+
+
+def _cmd_policy_check(args: argparse.Namespace) -> int:
+    import json as _json
+
+    guard = FormalPolicyGuard.from_json_file(args.policy)
+    action_args = _json.loads(args.args_json)
+    dec = guard.check_action(args.tool, action_args, emit_receipt=bool(args.receipt_out))
+    print("=" * 72)
+    print(f"Z3 Runtime Guardrail : tool={dec.tool} ({dec.elapsed_ms:.2f}ms)")
+    print(f"Decision             : {dec.verdict}")
+    for vr in dec.violated_rules:
+        print(f"  ! Violated: {vr}")
+    if dec.receipt and args.receipt_out:
+        save_attestation(dec.receipt, args.receipt_out)
+        print(f"Decision Receipt     : {args.receipt_out}")
+    print("=" * 72)
+    return 0 if dec.allowed else 1
+
+
+def _cmd_repair(args: argparse.Namespace) -> int:
+    res = run_cegis_repair(
+        file_path=args.file,
+        spec_name=args.spec,
+        out_path=args.out,
+        max_rounds=args.max_rounds,
+        endpoint=args.endpoint,
+        model=args.model,
+        api_key=args.api_key,
+        timeout=args.timeout,
+    )
+    print("=" * 72)
+    print(f"VeriGate CEGIS Repair ({res.mode}) : {res.file_path} ({res.elapsed_seconds:.2f}s)")
+    print(f"Success : {res.success} | Rounds: {res.rounds_used} | Final: {res.final_verdict} ({res.final_score}/100)")
+    if res.output_path:
+        print(f"Output  : {res.output_path}")
+    for h in res.history:
+        print(f"  Round {h.round_num}: {h.verdict} (score={h.score}) ce={h.counterexample or '-'}")
+    if res.mode == "packet_only" and res.repair_packet:
+        if args.packet_out:
+            Path(args.packet_out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.packet_out).write_text(res.repair_packet, encoding="utf-8")
+            print(f"Repair Packet saved: {args.packet_out}")
+        else:
+            print("-" * 72)
+            print(res.repair_packet)
+    print("=" * 72)
+    return 0 if res.success else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vericheck",
@@ -814,6 +878,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_fix.add_argument("target", help="Target Python file or directory")
     p_fix.add_argument("--apply", action="store_true", help="Write fixes to disk (omit for unified-diff dry-run preview)")
     p_fix.set_defaults(handler=_cmd_fix)
+
+    p_pa = sub.add_parser("policy-audit", help="Z3 PreFlight audit of an AI Agent JSON policy for consistency & loopholes")
+    p_pa.add_argument("policy", help="Path to agent policy JSON file")
+    p_pa.set_defaults(handler=_cmd_policy_audit)
+
+    p_pc = sub.add_parser("policy-check", help="Millisecond Z3 guardrail decision for a concrete AI Agent tool call")
+    p_pc.add_argument("policy", help="Path to agent policy JSON file")
+    p_pc.add_argument("--tool", required=True, help="Tool name being invoked")
+    p_pc.add_argument("--args", dest="args_json", required=True, help="JSON object of tool arguments")
+    p_pc.add_argument("--receipt-out", default=None, help="Optional signed HMAC decision receipt output path")
+    p_pc.set_defaults(handler=_cmd_policy_check)
+
+    p_rep = sub.add_parser("repair", help="CEGIS counterexample-guided repair (offline Repair Packet or OpenAI/Ollama loop)")
+    p_rep.add_argument("file", help="Faulty Python file to repair")
+    p_rep.add_argument("--spec", required=True, help="Algorithm spec name or 'self'")
+    p_rep.add_argument("--out", default=None, help="Output path for verified repaired file")
+    p_rep.add_argument("--packet-out", default=None, help="Optional path to save offline Repair Packet markdown")
+    p_rep.add_argument("--endpoint", default=None, help="OpenAI-compatible API base URL (e.g. http://localhost:11434/v1)")
+    p_rep.add_argument("--model", default=None, help="Model name for closed-loop CEGIS repair")
+    p_rep.add_argument("--api-key", default=None, help="Optional API key (or set VERIGATE_API_KEY)")
+    p_rep.add_argument("--max-rounds", type=int, default=5, help="Max CEGIS repair iterations")
+    p_rep.add_argument("--timeout", type=float, default=6.0, help="Per-condition Z3 timeout (s)")
+    p_rep.set_defaults(handler=_cmd_repair)
 
     p_mcp = sub.add_parser("mcp", help="Run VeriCheck as a local stdio MCP server for coding agents")
     p_mcp.set_defaults(handler=lambda _args: run_stdio_server())

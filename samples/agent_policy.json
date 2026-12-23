@@ -1,0 +1,49 @@
+{
+  "variables": {
+    "amount": "int",
+    "second_confirm": "bool",
+    "batch_size": "int",
+    "max_limit": "int",
+    "sql": "str"
+  },
+  "rules": [
+    {
+      "name": "positive_amount",
+      "tool": "transfer_funds",
+      "expr": "amount > 0",
+      "description": "Transfer amount must be strictly positive"
+    },
+    {
+      "name": "high_value_requires_confirm",
+      "tool": "transfer_funds",
+      "expr": "amount <= 10000 or second_confirm",
+      "description": "Transfers above $10,000 require explicit second confirmation"
+    },
+    {
+      "name": "ota_batch_bounded",
+      "tool": "ota_dispatch",
+      "expr": "batch_size >= 1 and batch_size <= max_limit and max_limit <= 128",
+      "description": "OTA batch concurrency must stay within [1, max_limit] and <= 128"
+    },
+    {
+      "name": "no_sql_drop",
+      "tool": "exec_sql",
+      "expr": "not contains(sql, 'DROP') and not contains(sql, 'DELETE')",
+      "description": "Block destructive DROP/DELETE SQL statements"
+    }
+  ],
+  "safety_assertions": [
+    {
+      "name": "no_unconfirmed_large_transfer",
+      "tool": "transfer_funds",
+      "expr": "implies(amount > 10000, second_confirm)",
+      "description": "Policy must NEVER allow amount > 10000 without second_confirm"
+    },
+    {
+      "name": "no_negative_transfer",
+      "tool": "transfer_funds",
+      "expr": "amount > 0",
+      "description": "Policy must NEVER allow non-positive transfers"
+    }
+  ]
+}

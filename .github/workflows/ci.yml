@@ -30,6 +30,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
+      - name: Run full pytest suite (v1.0 guardrail, runtime, CEGIS & core engines)
+        run: |
+          pytest -v tests/
+
       - name: Run 14-sample formal verification benchmark
         run: |
           verigate benchmark --timeout 5 --path-timeout 1.5 --sarif-out reports/benchmark.sarif --html-out reports/benchmark.html

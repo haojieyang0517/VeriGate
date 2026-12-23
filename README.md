@@ -6,7 +6,8 @@
 [![CI](https://github.com/haojieyang0517/VeriGate/actions/workflows/ci.yml/badge.svg)](https://github.com/haojieyang0517/VeriGate/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Z3 SMT](https://img.shields.io/badge/Solver-Z3%20SMT-22c55e)](https://github.com/Z3Prover/z3)
-[![MCP Ready](https://img.shields.io/badge/MCP-22%20Tools-38bdf8)](./mcp_config.example.json)
+[![MCP Ready](https://img.shields.io/badge/MCP-25%20Tools-38bdf8)](./mcp_config.example.json)
+[![Version](https://img.shields.io/badge/Release-v1.0.0-a855f7)](https://github.com/haojieyang0517/VeriGate)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 ---
@@ -57,6 +58,9 @@ flowchart TD
 | **工程安全体检** | `asyncio` 死锁与阻塞 | `async-check` | 锁序有向图环路检测、事件循环同步阻塞调用、漏 `await` 协程、裸 `acquire()` 检查 |
 | **工程安全体检** | 密钥泄漏 & 死代码 & 暗雷 | `secrets` / `dead-code` / `pitfalls` | 高熵密钥扫描；死代码扫描；裸 `open()` 泄漏、可变默认参数、闭包晚绑定、浮点 `==`、Pandas 链式赋值 |
 | **老项目落地** | 历史基线对比 & 自动修复 | `audit-all --baseline` / `fix` | 冻结历史存量问题只拦新增回归；`fix --dry-run / --apply` 生成标准 diff 安全自动修复 |
+| **v1.0 运行时 & 自愈** | AI Agent Z3 防火墙 | `policy-audit` / `policy-check` / `FormalPolicyGuard` | 策略上线前 Z3 找漏洞；Agent 调工具前毫秒级硬拦截 + 签发 HMAC 决策收据 |
+| **v1.0 运行时 & 自愈** | 生产影子护盾 & 反例录制 | `@shadow_guard` / `@shadow_compare` | 线上零侵入守卫不变量、安全降级、自动录制真实生产反例并一键重放验证 |
+| **v1.0 运行时 & 自愈** | CEGIS 反例自愈闭环 | `repair` | 离线生成锁死 Spec 的 Repair Packet；接入本地 Ollama/OpenAI 自动循环修到数学通过 |
 | **数学与性能** | SymPy 符号代数 | `sympy-check` | 代数恒等式证明 + 除法极点 / `sqrt` / `log` 定义域符号求解 |
 | **数学与性能** | 浮点数值稳定性 | `numerical` | 50 位高精度 `mpmath` 对比 `float64`，量化灾难性抵消丢失比特数并给出 Herbie 风格改写建议 |
 | **数学与性能** | ReDoS & Big-O 复杂度 | `complexity` | `re._parser` 静态 ReDoS 灾难回溯扫描 + 翻倍输入规模拟合时间复杂度阶数 |
