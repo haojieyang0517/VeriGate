@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .analytics import summarize_batch
+from .api_contract import compare_api_contracts
 from .async_checker import scan_async_issues
 from .attestation import create_attestation, save_attestation, verify_receipt
 from .audit_all import format_full_audit_terminal, run_full_audit
@@ -17,6 +18,7 @@ from .cegis import run_cegis_repair
 from .complexity import measure_big_o, scan_redos
 from .dead_code import scan_dead_code
 from .equiv import check_equivalence
+from .fsm_checker import verify_fsm
 from .guardrail import FormalPolicyGuard
 from .hooks import install_pre_commit_hook
 from .html_reporter import render_benchmark_html, render_scan_html, save_html_report
@@ -26,6 +28,7 @@ from .models import Verdict
 from .mutator import run_mutation_test
 from .numerical import check_numerical_stability
 from .pitfalls import scan_pitfalls
+from .pr_gate import run_pr_gate
 from .reporter import (
     format_markdown_summary,
     format_scan_terminal,
@@ -44,6 +47,7 @@ from .supply_chain import scan_supply_chain
 from .sympy_checker import analyze_file_domains, check_identity
 from .taint import scan_taint
 from .test_exporter import export_pytest_regressions
+from .ts_audit import scan_ts_project
 from .verifier import audit_spec, verify_file
 from .vibe_diff import analyze_source_pair, analyze_vibe_diff
 from .vibe_init import init_vibe_project
@@ -754,6 +758,63 @@ def _cmd_web_audit(args: argparse.Namespace) -> int:
     return 0 if rep.passed else 1
 
 
+def _cmd_fsm_check(args: argparse.Namespace) -> int:
+    rep = verify_fsm(args.spec)
+    print("=" * 72)
+    print(f"VeriGate FSM Model Check : {rep.name} ({rep.elapsed_seconds}s)")
+    print(
+        f"States: {rep.states_count} | Transitions: {rep.transitions_count} | "
+        f"Findings: {len(rep.findings)} | Verdict: {'PASS' if rep.passed else 'BLOCKED'}"
+    )
+    for f in rep.findings:
+        print(f"  - [{f.severity}] {f.kind} ({f.state}): {f.detail}")
+    if args.mermaid_out:
+        out_p = Path(args.mermaid_out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(rep.mermaid + "\n", encoding="utf-8")
+        print(f"Mermaid diagram saved to : {out_p}")
+    print("=" * 72)
+    return 0 if rep.passed else 1
+
+
+def _cmd_api_contract(args: argparse.Namespace) -> int:
+    rep = compare_api_contracts(args.old_file, args.new_file)
+    print("=" * 72)
+    print(f"VeriGate API Contract Gate ({rep.mode}) : {rep.elapsed_seconds}s")
+    print(f"Breaking Changes: {rep.breaking_changes} | Verdict: {'PASS' if rep.passed else 'BLOCKED'}")
+    for f in rep.findings:
+        print(f"  - [{f.severity}] {f.kind} @ {f.location}: {f.detail}")
+    print("=" * 72)
+    return 0 if rep.passed else 1
+
+
+def _cmd_ts_audit(args: argparse.Namespace) -> int:
+    rep = scan_ts_project(args.target)
+    print("=" * 72)
+    print(f"VeriGate TypeScript / Frontend Audit : {rep.target_path} ({rep.elapsed_seconds}s)")
+    print(f"Files: {rep.files_scanned} | Findings: {len(rep.findings)} | Verdict: {'PASS' if rep.passed else 'BLOCKED'}")
+    for f in rep.findings:
+        print(f"  - [{f.severity}] {f.kind} @ {f.file}:{f.line}: {f.detail}")
+    print("=" * 72)
+    return 0 if rep.passed else 1
+
+
+def _cmd_pr_gate(args: argparse.Namespace) -> int:
+    rep = run_pr_gate(
+        target_path=args.target,
+        base_ref=args.base,
+        old_api=args.old_api,
+        new_api=args.new_api,
+        fsm_path=args.fsm,
+    )
+    if args.md_out:
+        out_p = Path(args.md_out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(rep.markdown_comment, encoding="utf-8")
+    print(rep.markdown_comment)
+    return 0 if rep.passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vericheck",
@@ -1022,6 +1083,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_wa = sub.add_parser("web-audit", help="Read-only Web/SaaS invariant scan (unauthenticated writes, IDOR, open CORS, unchecked amounts)")
     p_wa.add_argument("target", nargs="?", default=".", help="Target Python web backend directory or file")
     p_wa.set_defaults(handler=_cmd_web_audit)
+
+    p_fsm = sub.add_parser("fsm-check", help="Model-check finite state machines (JSON or Python dict) for deadlocks, zombie states & forbidden paths")
+    p_fsm.add_argument("spec", help="Path to FSM .json spec or .py file with transition dict")
+    p_fsm.add_argument("--mermaid-out", default=None, help="Optional output path for Mermaid stateDiagram-v2")
+    p_fsm.set_defaults(handler=_cmd_fsm_check)
+
+    p_ac = sub.add_parser("api-contract", help="Detect breaking API contract changes between two OpenAPI JSONs or FastAPI/Pydantic Python files")
+    p_ac.add_argument("old_file", help="Baseline OpenAPI JSON or Python API file")
+    p_ac.add_argument("new_file", help="Updated OpenAPI JSON or Python API file")
+    p_ac.set_defaults(handler=_cmd_api_contract)
+
+    p_ts = sub.add_parser("ts-audit", help="Zero-dependency read-only TypeScript/React/Next.js Vibe Coding security & type-bypass audit")
+    p_ts.add_argument("target", nargs="?", default=".", help="Target frontend directory or file")
+    p_ts.set_defaults(handler=_cmd_ts_audit)
+
+    p_pr = sub.add_parser("pr-gate", help="Aggregate all VeriGate gates into a GitHub PR Markdown Trust Passport + HMAC receipt")
+    p_pr.add_argument("target", nargs="?", default=".", help="Target project directory")
+    p_pr.add_argument("--base", default="HEAD", help="Git base ref for vibe-diff (default: HEAD)")
+    p_pr.add_argument("--old-api", default=None, help="Optional old OpenAPI/Python API file")
+    p_pr.add_argument("--new-api", default=None, help="Optional new OpenAPI/Python API file")
+    p_pr.add_argument("--fsm", default=None, help="Optional FSM JSON/Python file")
+    p_pr.add_argument("--md-out", default=None, help="Optional path to save PR Markdown comment")
+    p_pr.set_defaults(handler=_cmd_pr_gate)
 
     p_mcp = sub.add_parser("mcp", help="Run VeriCheck as a local stdio MCP server for coding agents")
     p_mcp.set_defaults(handler=lambda _args: run_stdio_server())

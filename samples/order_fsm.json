@@ -1,0 +1,19 @@
+{
+  "name": "ecommerce_order_fsm",
+  "initial": "CREATED",
+  "states": ["CREATED", "PAID", "SHIPPED", "DELIVERED", "CANCELLED", "REFUNDED"],
+  "terminal_states": ["DELIVERED", "CANCELLED", "REFUNDED"],
+  "transitions": [
+    {"from": "CREATED", "to": "PAID", "event": "pay"},
+    {"from": "CREATED", "to": "CANCELLED", "event": "cancel"},
+    {"from": "PAID", "to": "SHIPPED", "event": "ship"},
+    {"from": "PAID", "to": "REFUNDED", "event": "refund"},
+    {"from": "SHIPPED", "to": "DELIVERED", "event": "confirm_delivery"},
+    {"from": "SHIPPED", "to": "REFUNDED", "event": "return_refund"}
+  ],
+  "forbidden_paths": [
+    {"from": "CANCELLED", "to": "PAID", "description": "Cancelled order must never become PAID"},
+    {"from": "REFUNDED", "to": "SHIPPED", "description": "Refunded order must never be SHIPPED"},
+    {"from": "DELIVERED", "to": "CANCELLED", "description": "Delivered order must never be CANCELLED"}
+  ]
+}

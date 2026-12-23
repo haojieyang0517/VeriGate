@@ -19,6 +19,7 @@ from typing import Any
 
 from . import __version__
 from .analytics import summarize_project_scan
+from .api_contract import compare_api_contracts
 from .async_checker import scan_async_issues
 from .attestation import create_attestation, verify_receipt
 from .audit_all import run_full_audit
@@ -28,11 +29,13 @@ from .cegis import run_cegis_repair
 from .complexity import measure_big_o, scan_redos
 from .dead_code import scan_dead_code
 from .equiv import check_equivalence
+from .fsm_checker import verify_fsm
 from .guardrail import FormalPolicyGuard
 from .metamorphic import run_metamorphic_check
 from .mutator import run_mutation_test
 from .numerical import check_numerical_stability
 from .pitfalls import scan_pitfalls
+from .pr_gate import run_pr_gate
 from .scanner import scan_project
 from .secrets_scanner import scan_secrets
 from .spec_miner import mine_specifications
@@ -42,6 +45,7 @@ from .stateful import run_stateful_check
 from .supply_chain import scan_supply_chain
 from .sympy_checker import analyze_file_domains, check_identity
 from .taint import scan_taint
+from .ts_audit import scan_ts_project
 from .verifier import audit_spec, verify_file
 from .vibe_diff import analyze_source_pair, analyze_vibe_diff
 from .vibe_init import init_vibe_project
@@ -436,6 +440,53 @@ TOOLS_MANIFEST: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "vericheck_fsm_check",
+        "description": "Model-check a finite state machine (JSON or Python transition dict) for deadlocks, unreachable states, and forbidden transition paths.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"spec_path": {"type": "string"}},
+            "required": ["spec_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_api_contract",
+        "description": "Detect breaking API contract changes between two OpenAPI JSONs or FastAPI/Pydantic Python files.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "old_path": {"type": "string"},
+                "new_path": {"type": "string"},
+            },
+            "required": ["old_path", "new_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_ts_audit",
+        "description": "Zero-dependency read-only TypeScript/React/Next.js frontend security and type-bypass audit.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"target_path": {"type": "string"}},
+            "required": ["target_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_pr_gate",
+        "description": "Aggregate all VeriGate gates into a GitHub PR Markdown Trust Passport with HMAC-SHA256 receipt.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target_path": {"type": "string"},
+                "base_ref": {"type": "string", "default": "HEAD"},
+                "fsm_path": {"type": "string"},
+            },
+            "required": ["target_path"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -641,6 +692,22 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
     if name == "vericheck_web_audit":
         return scan_web_invariants(arguments["target_path"]).to_dict()
+
+    if name == "vericheck_fsm_check":
+        return verify_fsm(arguments["spec_path"]).to_dict()
+
+    if name == "vericheck_api_contract":
+        return compare_api_contracts(arguments["old_path"], arguments["new_path"]).to_dict()
+
+    if name == "vericheck_ts_audit":
+        return scan_ts_project(arguments["target_path"]).to_dict()
+
+    if name == "vericheck_pr_gate":
+        return run_pr_gate(
+            target_path=arguments["target_path"],
+            base_ref=arguments.get("base_ref", "HEAD"),
+            fsm_path=arguments.get("fsm_path"),
+        ).to_dict()
 
     raise ValueError(f"Unknown tool: {name}")
 

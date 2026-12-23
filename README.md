@@ -6,8 +6,8 @@
 [![CI](https://github.com/haojieyang0517/VeriGate/actions/workflows/ci.yml/badge.svg)](https://github.com/haojieyang0517/VeriGate/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Z3 SMT](https://img.shields.io/badge/Solver-Z3%20SMT-22c55e)](https://github.com/Z3Prover/z3)
-[![MCP Ready](https://img.shields.io/badge/MCP-29%20Tools-38bdf8)](./mcp_config.example.json)
-[![Version](https://img.shields.io/badge/Release-v2.0.0-a855f7)](https://github.com/haojieyang0517/VeriGate)
+[![MCP Ready](https://img.shields.io/badge/MCP-33%20Tools-38bdf8)](./mcp_config.example.json)
+[![Version](https://img.shields.io/badge/Release-v3.0.0-a855f7)](https://github.com/haojieyang0517/VeriGate)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 ---
@@ -66,6 +66,10 @@ flowchart TD
 | **v2.0 Vibe-to-Vericode** | 防 AI 偷偷改坏代码 | `vibe-diff` | 拦截 AI 删断言/删契约/删鉴权装饰器、Scope Drift、Slopsquatting 幻觉包及 Z3 行为漂移 |
 | **v2.0 Vibe-to-Vericode** | Web/SaaS 安全不变量体检 | `web-audit` | 只读扫描 FastAPI/Flask/Django 裸奔写接口、IDOR 越权、开放 CORS、Debug 开启与负金额漏洞 |
 | **v2.0 Vibe-to-Vericode** | Vibe Gate 交互驾驶舱 | `ui` | 本地 Web UI 新增人话编译规约、Web 体检及一键复制 CEGIS 修复提示词回 Cursor/Claude |
+| **v3.0 全栈零死角** | 状态机 & 工作流模型检测 | `fsm-check` | 检测业务状态机/Agent 流程死锁、不可达僵尸状态与禁区路径，输出最短反例与 Mermaid 图 |
+| **v3.0 全栈零死角** | API 契约破坏性变更门禁 | `api-contract` | 对比 OpenAPI JSON 或 FastAPI/Pydantic 源码，拦截删端点、新增必填项、删响应字段与类型漂移 |
+| **v3.0 全栈零死角** | TypeScript/React 契约守卫 | `ts-audit` | 零 Node 依赖扫描前端 `NEXT_PUBLIC_` 密钥外泄、XSS、`@ts-ignore`/`as any` 绕过与 npm 仿冒包 |
+| **v3.0 全栈零死角** | GitHub PR 信任护照 | `pr-gate` | 一键聚合全栈门禁输出 PR Markdown 审查卡片、HMAC 存证徽章与一键粘贴 CEGIS 修复指令 |
 | **数学与性能** | SymPy 符号代数 | `sympy-check` | 代数恒等式证明 + 除法极点 / `sqrt` / `log` 定义域符号求解 |
 | **数学与性能** | 浮点数值稳定性 | `numerical` | 50 位高精度 `mpmath` 对比 `float64`，量化灾难性抵消丢失比特数并给出 Herbie 风格改写建议 |
 | **数学与性能** | ReDoS & Big-O 复杂度 | `complexity` | `re._parser` 静态 ReDoS 灾难回溯扫描 + 翻倍输入规模拟合时间复杂度阶数 |

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verigate"
-version = "2.0.0"
+version = "3.0.0"
 description = "Deterministic formal verification gate for AI-generated Python code (Z3 + CrossHair + Hypothesis + SymPy + MCP)"
 readme = "README.md"
 license = "MIT"
