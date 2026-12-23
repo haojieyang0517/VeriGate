@@ -24,6 +24,7 @@ from .attestation import create_attestation, save_attestation
 from .complexity import scan_redos
 from .dead_code import scan_dead_code
 from .html_reporter import _BASE_CSS, save_html_report
+from .pitfalls import scan_pitfalls
 from .sarif import project_scan_to_sarif, save_sarif
 from .scanner import _iter_python_files, scan_project
 from .secrets_scanner import scan_secrets
@@ -46,6 +47,7 @@ class FullAuditReport:
     supply_chain_findings: int = 0
     secrets_findings: int = 0
     dead_code_findings: int = 0
+    pitfalls_findings: int = 0
     sections: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -108,7 +110,10 @@ def run_full_audit(
     # 8. Dead Code / Unreachable Branches
     dc_rep = scan_dead_code(root)
 
-    # Composite normalized 0-100 score across all 8 dimensions
+    # 9. Python Pitfalls & Resource Leaks
+    pit_rep = scan_pitfalls(root)
+
+    # Composite normalized 0-100 score across all 9 dimensions
     l1_score = float(l1_q["project_score"])
     penalties = (
         min(25.0, len(taint_rep.findings) * 8.0)
@@ -117,6 +122,7 @@ def run_full_audit(
         + min(25.0, sum(10.0 if f.severity == "HIGH" else 3.0 for f in sc_rep.findings))
         + min(30.0, len(sec_rep.findings) * 15.0)
         + min(10.0, len(dc_rep.findings) * 1.0)
+        + min(15.0, len(pit_rep.findings) * 3.0)
     )
     overall = round(max(0.0, min(100.0, 0.55 * l1_score + 0.45 * max(0.0, 100.0 - penalties))), 1)
     grade = quality_grade(overall)
@@ -135,6 +141,7 @@ def run_full_audit(
         supply_chain_findings=len(sc_rep.findings),
         secrets_findings=len(sec_rep.findings),
         dead_code_findings=len(dc_rep.findings),
+        pitfalls_findings=len(pit_rep.findings),
         sections={
             "l1_scan": scan_rep.to_dict(),
             "taint": taint_rep.to_dict(),
@@ -144,6 +151,7 @@ def run_full_audit(
             "supply_chain": sc_rep.to_dict(),
             "secrets": sec_rep.to_dict(),
             "dead_code": dc_rep.to_dict(),
+            "pitfalls": pit_rep.to_dict(),
         },
     )
 
@@ -200,6 +208,7 @@ def format_full_audit_terminal(rep: FullAuditReport) -> str:
         f"({len(rep.sections['supply_chain']['third_party_packages'])} 3rd-party pkgs)",
         f"  [7] Hardcoded Secrets    : {rep.secrets_findings} finding(s)",
         f"  [8] Dead Code / Unused   : {rep.dead_code_findings} finding(s)",
+        f"  [9] Python Pitfalls      : {rep.pitfalls_findings} finding(s)",
         "=" * 78,
     ]
     return "\n".join(lines)

@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "verigate"
+version = "0.3.0"
+description = "Deterministic formal verification gate for AI-generated Python code (Z3 + CrossHair + Hypothesis + SymPy + MCP)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    {name = "haojieyang0517", email = "haojieyang04@outlook.com"}
+]
+keywords = [
+    "formal-verification",
+    "vericoding",
+    "z3",
+    "smt",
+    "static-analysis",
+    "mcp",
+    "ai-code-review",
+]
+dependencies = [
+    "z3-solver>=4.12.0",
+    "crosshair-tool>=0.0.60",
+    "icontract>=2.6.0",
+    "hypothesis>=6.100.0",
+    "sympy>=1.13.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/haojieyang0517/VeriGate"
+Repository = "https://github.com/haojieyang0517/VeriGate"
+
+[project.scripts]
+verigate = "vericheck.cli:main"
+vericheck = "vericheck.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["vericheck*"]
+
+[tool.verigate]
+max_probe_funcs = 12
+timeout = 4.0
+check_pypi = false

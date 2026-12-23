@@ -3,9 +3,10 @@
 > **Deterministic formal verification gate for AI-generated Python code.**  
 > 用数学证明而非“凭感觉”，为 AI 生成代码把好最后一道质量与安全门禁。
 
+[![CI](https://github.com/haojieyang0517/VeriGate/actions/workflows/ci.yml/badge.svg)](https://github.com/haojieyang0517/VeriGate/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Z3 SMT](https://img.shields.io/badge/Solver-Z3%20SMT-22c55e)](https://github.com/Z3Prover/z3)
-[![MCP Ready](https://img.shields.io/badge/MCP-20%20Tools-38bdf8)](./mcp_config.example.json)
+[![MCP Ready](https://img.shields.io/badge/MCP-22%20Tools-38bdf8)](./mcp_config.example.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 ---
@@ -54,7 +55,8 @@ flowchart TD
 | **工程安全体检** | AST 污点分析 | `taint` | 追踪不可信输入（Source）流向 `eval`/`subprocess`/`open`/`execute`（Sink）的危险链 |
 | **工程安全体检** | AI 幻觉包 / 供应链 | `supply-chain` | 检测未声明幽灵依赖，支持 `--check-pypi` 拦截 404 幻觉包与 `<30天` 新抢注 Slopsquatting 包 |
 | **工程安全体检** | `asyncio` 死锁与阻塞 | `async-check` | 锁序有向图环路检测、事件循环同步阻塞调用、漏 `await` 协程、裸 `acquire()` 检查 |
-| **工程安全体检** | 密钥泄漏 & 死代码 | `secrets` / `dead-code` | 正则特征 + 香农信息熵密钥扫描；不可达代码、未使用导入、静默 `except: pass` 扫描 |
+| **工程安全体检** | 密钥泄漏 & 死代码 & 暗雷 | `secrets` / `dead-code` / `pitfalls` | 高熵密钥扫描；死代码扫描；裸 `open()` 泄漏、可变默认参数、闭包晚绑定、浮点 `==`、Pandas 链式赋值 |
+| **老项目落地** | 历史基线对比 & 自动修复 | `audit-all --baseline` / `fix` | 冻结历史存量问题只拦新增回归；`fix --dry-run / --apply` 生成标准 diff 安全自动修复 |
 | **数学与性能** | SymPy 符号代数 | `sympy-check` | 代数恒等式证明 + 除法极点 / `sqrt` / `log` 定义域符号求解 |
 | **数学与性能** | 浮点数值稳定性 | `numerical` | 50 位高精度 `mpmath` 对比 `float64`，量化灾难性抵消丢失比特数并给出 Herbie 风格改写建议 |
 | **数学与性能** | ReDoS & Big-O 复杂度 | `complexity` | `re._parser` 静态 ReDoS 灾难回溯扫描 + 翻倍输入规模拟合时间复杂度阶数 |
@@ -69,18 +71,15 @@ flowchart TD
 要求：**Python 3.10+**（无需安装 .NET / Java / Rust 即可运行全部核心能力）。
 
 ```bash
+# 方式一：直接从 GitHub 一键安装全局 `verigate` 命令
+pip install git+https://github.com/haojieyang0517/VeriGate.git
+
+# 方式二：本地源码可编辑安装
 git clone https://github.com/haojieyang0517/VeriGate.git
 cd VeriGate
-
-# 创建虚拟环境并安装依赖
 python -m venv .venv
-
-# Windows (PowerShell)
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# macOS / Linux
-source .venv/bin/activate
-pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"   # Windows
+# source .venv/bin/activate && pip install -e ".[dev]"  # macOS / Linux
 ```
 
 ---

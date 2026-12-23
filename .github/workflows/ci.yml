@@ -1,0 +1,52 @@
+name: VeriGate CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  verify:
+    name: Formal Verification & Self-Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install VeriGate (editable)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run 14-sample formal verification benchmark
+        run: |
+          verigate benchmark --timeout 5 --path-timeout 1.5 --sarif-out reports/benchmark.sarif --html-out reports/benchmark.html
+
+      - name: Run VeriGate self-audit (8-dim static + pitfalls + secrets)
+        run: |
+          verigate audit-all vericheck --triage-only --sarif-out reports/self_audit.sarif
+
+      - name: Run SymPy, numerical stability & stateful model-check smoke tests
+        run: |
+          verigate sympy-check --identity "(x + 1)**2 - (x - 1)**2 == 4*x"
+          verigate numerical --expr "1 / (sqrt(x + 1) + sqrt(x))"
+          verigate backends
+
+      - name: Upload SARIF report to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: reports/self_audit.sarif

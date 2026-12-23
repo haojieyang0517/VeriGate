@@ -22,6 +22,7 @@ from .analytics import summarize_project_scan
 from .async_checker import scan_async_issues
 from .attestation import create_attestation, verify_receipt
 from .audit_all import run_full_audit
+from .autofix import run_autofix
 from .backends import get_backend, list_backends_status
 from .complexity import measure_big_o, scan_redos
 from .dead_code import scan_dead_code
@@ -29,6 +30,7 @@ from .equiv import check_equivalence
 from .metamorphic import run_metamorphic_check
 from .mutator import run_mutation_test
 from .numerical import check_numerical_stability
+from .pitfalls import scan_pitfalls
 from .scanner import scan_project
 from .secrets_scanner import scan_secrets
 from .spec_miner import mine_specifications
@@ -316,6 +318,26 @@ TOOLS_MANIFEST: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "vericheck_pitfalls",
+        "description": "Read-only scan for unclosed files, mutable default args, loop late-binding lambdas, float==, and Pandas chained indexing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"target_path": {"type": "string"}},
+            "required": ["target_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_fix_preview",
+        "description": "Generate unified-diff preview for safe deterministic autofixes (unused imports & mutable defaults) without modifying disk.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"target_path": {"type": "string"}},
+            "required": ["target_path"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -467,6 +489,12 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
     if name == "vericheck_dead_code":
         return scan_dead_code(arguments["target_path"]).to_dict()
+
+    if name == "vericheck_pitfalls":
+        return scan_pitfalls(arguments["target_path"]).to_dict()
+
+    if name == "vericheck_fix_preview":
+        return run_autofix(arguments["target_path"], apply=False).to_dict()
 
     raise ValueError(f"Unknown tool: {name}")
 

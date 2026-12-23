@@ -10,7 +10,9 @@ from .analytics import summarize_batch
 from .async_checker import scan_async_issues
 from .attestation import create_attestation, save_attestation, verify_receipt
 from .audit_all import format_full_audit_terminal, run_full_audit
+from .autofix import run_autofix
 from .backends import get_backend, list_backends_status
+from .baseline import compare_against_baseline, save_baseline
 from .complexity import measure_big_o, scan_redos
 from .dead_code import scan_dead_code
 from .equiv import check_equivalence
@@ -21,6 +23,7 @@ from .metamorphic import AVAILABLE_RELATIONS, run_metamorphic_check
 from .models import Verdict
 from .mutator import run_mutation_test
 from .numerical import check_numerical_stability
+from .pitfalls import scan_pitfalls
 from .reporter import (
     format_markdown_summary,
     format_scan_terminal,
@@ -506,6 +509,19 @@ def _cmd_audit_all(args: argparse.Namespace) -> int:
         print(f"SARIF 2.1.0 report     : {args.sarif_out}")
     if args.attest_out:
         print(f"in-toto Proof Receipt  : {args.attest_out}")
+    if args.save_baseline:
+        bs = save_baseline(rep.to_dict(), args.save_baseline)
+        print(f"Baseline saved         : {bs['baseline_file']} ({bs['recorded_count']} fingerprints)")
+    if args.baseline:
+        diff = compare_against_baseline(rep.to_dict(), args.baseline)
+        print("-" * 78)
+        print(
+            f"Baseline Diff          : NEW={diff['new_count']} | RESOLVED={diff['resolved_count']} "
+            f"| UNCHANGED={diff['unchanged_count']} -> {'PASS' if diff['passed'] else 'FAIL (New Regressions)'}"
+        )
+        for nf in diff["new_findings"][:10]:
+            print(f"  [NEW | {nf['category']}] {nf['file']}::{nf['symbol']} ({nf['kind']}) — {nf['detail']}")
+        return 0 if diff["passed"] else 1
     return 0
 
 
@@ -553,6 +569,32 @@ def _cmd_install_hook(args: argparse.Namespace) -> int:
 
 def _cmd_ui(args: argparse.Namespace) -> int:
     return run_web_ui(host=args.host, port=args.port)
+
+
+def _cmd_pitfalls(args: argparse.Namespace) -> int:
+    rep = scan_pitfalls(args.target)
+    print("=" * 72)
+    print(f"Python Pitfalls & Resource-Leak Scan : {rep.target_path} ({rep.elapsed_seconds:.2f}s)")
+    print(f"Files Scanned: {rep.files_scanned} | Findings: {len(rep.findings)}")
+    for f in rep.findings:
+        print(f"  [{f.severity:<6} | {f.kind}] {f.file_path}:{f.lineno} in {f.function_name}()")
+        print(f"           {f.detail}")
+    print("=" * 72)
+    return 0 if len(rep.findings) == 0 else 1
+
+
+def _cmd_fix(args: argparse.Namespace) -> int:
+    rep = run_autofix(args.target, apply=args.apply)
+    mode = "APPLIED" if rep.applied else "DRY-RUN PREVIEW"
+    print("=" * 72)
+    print(f"VeriGate Safe Autofix ({mode}) : {rep.target_path}")
+    print(f"Files Scanned: {rep.files_scanned} | Files With Fixes: {rep.files_modified} | Total Changes: {rep.total_changes}")
+    for r in rep.results:
+        print("-" * 72)
+        print(f"File: {r.file_path} ({r.changes_count} change(s))")
+        print(r.diff_text.rstrip())
+    print("=" * 72)
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -733,6 +775,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_all.add_argument("--sarif-out", default=None, help="SARIF 2.1.0 report path")
     p_all.add_argument("--attest-out", default=None, help="Signed in-toto proof receipt path")
     p_all.add_argument("--key", default=None, help="Optional HMAC signing key for --attest-out")
+    p_all.add_argument("--save-baseline", default=None, help="Freeze current findings into a baseline JSON file")
+    p_all.add_argument("--baseline", default=None, help="Compare against a baseline JSON file (fail only on NEW findings)")
     p_all.set_defaults(handler=_cmd_audit_all)
 
     p_sec = sub.add_parser("secrets", help="Read-only scan for hardcoded API keys, tokens & high-entropy credentials")
@@ -761,6 +805,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     p_ui.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     p_ui.set_defaults(handler=_cmd_ui)
+
+    p_pit = sub.add_parser("pitfalls", help="Read-only scan for unclosed files, mutable defaults, late-binding lambdas & float==")
+    p_pit.add_argument("target", help="Target Python file or directory (strictly read-only)")
+    p_pit.set_defaults(handler=_cmd_pitfalls)
+
+    p_fix = sub.add_parser("fix", help="Safe deterministic autofix for unused imports & mutable defaults (--dry-run by default)")
+    p_fix.add_argument("target", help="Target Python file or directory")
+    p_fix.add_argument("--apply", action="store_true", help="Write fixes to disk (omit for unified-diff dry-run preview)")
+    p_fix.set_defaults(handler=_cmd_fix)
 
     p_mcp = sub.add_parser("mcp", help="Run VeriCheck as a local stdio MCP server for coding agents")
     p_mcp.set_defaults(handler=lambda _args: run_stdio_server())
