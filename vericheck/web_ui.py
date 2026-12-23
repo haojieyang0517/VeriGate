@@ -14,11 +14,15 @@ from pathlib import Path
 from typing import Any
 
 from .audit_all import run_full_audit
+from .cegis import build_repair_packet
 from .equiv import check_equivalence
 from .numerical import check_numerical_stability
+from .specify import compile_vibe_spec
 from .specs.algorithms import list_specs
 from .sympy_checker import check_identity
 from .verifier import verify_file
+from .vibe_diff import analyze_source_pair
+from .web_audit import scan_web_invariants
 
 _UI_HTML = r"""<!doctype html>
 <html lang="zh-CN">
@@ -75,6 +79,7 @@ pre { background:var(--panel); border:1px solid var(--border); border-radius:8px
     <button class="tab" onclick="showTab('audit', this)">2. 工程全栈只读体检</button>
     <button class="tab" onclick="showTab('equiv', this)">3. 重构等价性对比</button>
     <button class="tab" onclick="showTab('math', this)">4. 浮点 &amp; 代数实验室</button>
+    <button class="tab" onclick="showTab('vibe', this)">5. Vibe-to-Vericode 驾驶舱</button>
   </div>
 
   <!-- Tab 1: Verify Code -->
@@ -103,6 +108,10 @@ def binary_search(arr: List[int], target: int) -> int:
     return -1</textarea>
     </div>
     <div id="v-kpi" class="kpi"></div>
+    <div id="v-actions" class="controls" style="margin-bottom:10px;display:none">
+      <button class="btn" onclick="copyRepairPacket()">一键复制 CEGIS 修复提示词（粘贴回 Cursor / Claude）</button>
+      <span id="v-copy-status" style="color:var(--pass);font-size:12px"></span>
+    </div>
     <pre id="v-out">点击「开始形式化验证」运行 L0 防作弊 + Hypothesis 快速前置 + Z3 符号验证...</pre>
   </div>
 
@@ -173,6 +182,27 @@ def sort_list(arr: List[int]) -> List[int]:
     </div>
     <pre id="m-out">输入数学表达式并运行检测...</pre>
   </div>
+
+  <!-- Tab 5: Vibe-to-Vericode Cockpit -->
+  <div id="pane-vibe" class="pane">
+    <div class="card">
+      <label>人话描述需求 → 编译为 SHA-256 锁定数学契约（Vibe-to-Spec）</label>
+      <input id="vb-prompt" type="text" value="计算订单折扣：原价必须为正数，折扣率在 0 到 1 之间，折后价不能超过原价且非负" />
+      <div class="controls">
+        <button class="btn" onclick="runSpecify(this)">编译锁定数学契约</button>
+      </div>
+    </div>
+    <pre id="vb-spec-out">输入自然语言需求，一键生成 .verispec.json 哈希锁与 @icontract 契约骨架...</pre>
+
+    <div class="card" style="margin-top:16px">
+      <label>Web/SaaS 业务安全不变量体检（裸奔写接口 / IDOR 越权 / 开放 CORS / 负金额）</label>
+      <input id="vb-web-path" type="text" value="." />
+      <div class="controls">
+        <button class="btn" onclick="runWebAudit(this)">运行 Web 安全不变量体检</button>
+      </div>
+    </div>
+    <pre id="vb-web-out">输入 FastAPI / Flask / Django 工程目录进行只读安全不变量体检...</pre>
+  </div>
 </div>
 
 <script>
@@ -204,9 +234,20 @@ async function initSpecs(){
   sel.appendChild(selfOpt);
 }
 
+let _lastRepairPacket = '';
+
+function copyRepairPacket(){
+  if(!_lastRepairPacket) return;
+  navigator.clipboard.writeText(_lastRepairPacket).then(()=>{
+    document.getElementById('v-copy-status').textContent = '已复制到剪贴板！直接粘贴回 AI 编辑器即可闭环修复。';
+  });
+}
+
 async function runVerify(btn){
   btn.disabled = true;
   document.getElementById('v-out').textContent = '正在运行形式化验证...';
+  document.getElementById('v-actions').style.display = 'none';
+  document.getElementById('v-copy-status').textContent = '';
   try {
     const res = await postJson('/api/verify', {
       spec_name: document.getElementById('v-spec').value,
@@ -218,7 +259,31 @@ async function runVerify(btn){
       <div class="box"><div style="color:var(--muted);font-size:12px">SCORE</div><div class="v">${res.score}/100</div></div>
       <div class="box"><div style="color:var(--muted);font-size:12px">ENGINE STAGE</div><div class="v" style="color:var(--accent)">${res.engine_stage}</div></div>
       <div class="box"><div style="color:var(--muted);font-size:12px">ELAPSED</div><div class="v">${res.elapsed_seconds}s</div></div>`;
+    _lastRepairPacket = res.repair_packet || '';
+    if(_lastRepairPacket){
+      document.getElementById('v-actions').style.display = 'flex';
+    }
     document.getElementById('v-out').textContent = JSON.stringify(res, null, 2);
+  } finally { btn.disabled = false; }
+}
+
+async function runSpecify(btn){
+  btn.disabled = true;
+  document.getElementById('vb-spec-out').textContent = '正在编译锁定数学契约...';
+  try {
+    const res = await postJson('/api/specify', { prompt: document.getElementById('vb-prompt').value });
+    document.getElementById('vb-spec-out').textContent =
+      `Spec Hash (SHA-256 Lock): ${res.spec.spec_hash}\nVacuity Check: ${res.spec.vacuity_ok} (${res.spec.vacuity_notes.join('; ')})\n\n` +
+      res.skeleton_code;
+  } finally { btn.disabled = false; }
+}
+
+async function runWebAudit(btn){
+  btn.disabled = true;
+  document.getElementById('vb-web-out').textContent = '正在执行 Web 安全不变量只读体检...';
+  try {
+    const res = await postJson('/api/web-audit', { target_path: document.getElementById('vb-web-path').value });
+    document.getElementById('vb-web-out').textContent = JSON.stringify(res, null, 2);
   } finally { btn.disabled = false; }
 }
 
@@ -307,11 +372,33 @@ class _VeriCheckHandler(BaseHTTPRequestHandler):
         try:
             payload = self._read_json()
             if self.path == "/api/verify":
+                code_str = str(payload.get("code", ""))
                 with tempfile.TemporaryDirectory(prefix="vericheck_ui_") as td:
                     fp = Path(td) / "snippet.py"
-                    fp.write_text(str(payload.get("code", "")), encoding="utf-8")
+                    fp.write_text(code_str, encoding="utf-8")
                     rep = verify_file(fp, str(payload.get("spec_name", "self")), per_condition_timeout=5.0)
-                    self._send_json(rep.to_dict())
+                    out = rep.to_dict()
+                    if rep.verdict.value != "VERIFIED_BOUNDED":
+                        out["repair_packet"] = build_repair_packet(code_str, rep, round_num=1)
+                    self._send_json(out)
+            elif self.path == "/api/specify":
+                res = compile_vibe_spec(
+                    prompt_text=str(payload.get("prompt", "")),
+                    func_name=payload.get("func_name"),
+                    template=payload.get("template"),
+                )
+                self._send_json(res)
+            elif self.path == "/api/web-audit":
+                rep = scan_web_invariants(str(payload.get("target_path", ".")))
+                self._send_json(rep.to_dict())
+            elif self.path == "/api/vibe-diff":
+                rep = analyze_source_pair(
+                    old_source=str(payload.get("old_code", "")),
+                    new_source=str(payload.get("new_code", "")),
+                    filename=str(payload.get("filename", "<ui>")),
+                    run_equiv=bool(payload.get("run_equiv", False)),
+                )
+                self._send_json(rep.to_dict())
             elif self.path == "/api/audit":
                 rep = run_full_audit(
                     target_path=str(payload.get("target_path", ".")),

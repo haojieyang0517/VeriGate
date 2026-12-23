@@ -37,6 +37,7 @@ from .sarif import project_scan_to_sarif, save_sarif, verification_reports_to_sa
 from .scanner import scan_project
 from .secrets_scanner import scan_secrets
 from .spec_miner import mine_specifications
+from .specify import compile_vibe_spec, verify_spec_lock
 from .specs.algorithms import list_specs
 from .stateful import run_stateful_check
 from .supply_chain import scan_supply_chain
@@ -44,7 +45,10 @@ from .sympy_checker import analyze_file_domains, check_identity
 from .taint import scan_taint
 from .test_exporter import export_pytest_regressions
 from .verifier import audit_spec, verify_file
+from .vibe_diff import analyze_source_pair, analyze_vibe_diff
+from .vibe_init import init_vibe_project
 from .watcher import run_watch_loop
+from .web_audit import scan_web_invariants
 from .web_ui import run_web_ui
 
 # Default built-in benchmark manifest: (filename_in_samples, spec_name, expected_verdict)
@@ -661,6 +665,95 @@ def _cmd_repair(args: argparse.Namespace) -> int:
     return 0 if res.success else 1
 
 
+def _cmd_init_vibe(args: argparse.Namespace) -> int:
+    res = init_vibe_project(
+        project_dir=args.target,
+        dry_run=args.dry_run,
+        force=args.force,
+    )
+    print("=" * 72)
+    print(f"VeriGate Vibe-to-Vericoding Init : {res['project_dir']}")
+    print(f"Mode        : {'DRY-RUN' if res['dry_run'] else 'APPLIED'}")
+    print(f"Created     : {res['created']}")
+    print(f"Overwritten : {res['overwritten']}")
+    print(f"Skipped     : {res['skipped']}")
+    print("=" * 72)
+    return 0
+
+
+def _cmd_specify(args: argparse.Namespace) -> int:
+    res = compile_vibe_spec(
+        prompt_text=args.prompt,
+        func_name=args.func,
+        template=args.template,
+        out_dir=args.out,
+    )
+    spec = res["spec"]
+    print("=" * 72)
+    print(f"VeriGate Vibe-to-Spec Lock : {spec['func_name']}")
+    print(f"Template    : {spec['template_used'] or 'nl-auto'}")
+    print(f"Spec Hash   : {spec['spec_hash']}")
+    print(f"Vacuity OK  : {spec['vacuity_ok']} ({'; '.join(spec['vacuity_notes'])})")
+    if res["spec_file"]:
+        print(f"Saved Spec  : {res['spec_file']}")
+        print(f"Saved Py    : {res['skeleton_file']}")
+    else:
+        print("\n" + res["skeleton_code"])
+    print("=" * 72)
+    return 0 if spec["vacuity_ok"] else 1
+
+
+def _cmd_check_spec_lock(args: argparse.Namespace) -> int:
+    res = verify_spec_lock(args.spec_file)
+    print("=" * 72)
+    print(f"Spec Lock Check : {res['spec_path']}")
+    print(f"Status          : {res['status']}")
+    print(f"Stored Hash     : {res['stored_hash']}")
+    print(f"Expected Hash   : {res['expected_hash']}")
+    print("=" * 72)
+    return 0 if res["intact"] else 1
+
+
+def _cmd_vibe_diff(args: argparse.Namespace) -> int:
+    if args.new_file:
+        old_src = Path(args.target).read_text(encoding="utf-8", errors="replace")
+        new_src = Path(args.new_file).read_text(encoding="utf-8", errors="replace")
+        rep = analyze_source_pair(
+            old_source=old_src,
+            new_source=new_src,
+            filename=args.new_file,
+            run_equiv=args.equiv,
+        )
+    else:
+        rep = analyze_vibe_diff(
+            repo_dir=args.target,
+            base_ref=args.base,
+            run_equiv=args.equiv,
+        )
+    print("=" * 72)
+    print(f"VeriGate Vibe Diff Guard : {rep.target} ({rep.elapsed_seconds}s)")
+    print(f"Files Compared : {rep.files_compared} | Verdict : {'PASS' if rep.passed else 'BLOCKED'}")
+    print(f"Added={len(rep.added_functions)} Modified={len(rep.modified_functions)} Deleted={len(rep.deleted_functions)}")
+    for f in rep.findings:
+        print(f"  - [{f.severity}] {f.kind} ({f.file}:{f.symbol}): {f.detail}")
+    print("=" * 72)
+    return 0 if rep.passed else 1
+
+
+def _cmd_web_audit(args: argparse.Namespace) -> int:
+    rep = scan_web_invariants(args.target)
+    print("=" * 72)
+    print(f"VeriGate Web/SaaS Security Invariants : {rep.target_path} ({rep.elapsed_seconds}s)")
+    print(
+        f"Files: {rep.files_scanned} | Endpoints: {rep.endpoints_inspected} | "
+        f"Findings: {len(rep.findings)} | Verdict: {'PASS' if rep.passed else 'BLOCKED'}"
+    )
+    for f in rep.findings:
+        print(f"  - [{f.severity}] {f.kind} @ {f.file}:{f.line} ({f.endpoint}): {f.detail}")
+    print("=" * 72)
+    return 0 if rep.passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vericheck",
@@ -901,6 +994,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--max-rounds", type=int, default=5, help="Max CEGIS repair iterations")
     p_rep.add_argument("--timeout", type=float, default=6.0, help="Per-condition Z3 timeout (s)")
     p_rep.set_defaults(handler=_cmd_repair)
+
+    p_iv = sub.add_parser("init-vibe", help="One-command Vibe-to-Vericoding setup (AGENTS.md, CLAUDE.md, .cursorrules, .mcp.json, hooks)")
+    p_iv.add_argument("target", nargs="?", default=".", help="Target repository directory")
+    p_iv.add_argument("--dry-run", action="store_true", help="Preview files without writing")
+    p_iv.add_argument("--force", action="store_true", help="Overwrite existing config files")
+    p_iv.set_defaults(handler=_cmd_init_vibe)
+
+    p_sp = sub.add_parser("specify", help="Compile natural language into a SHA-256 locked .verispec.json + @icontract skeleton")
+    p_sp.add_argument("prompt", help="Natural-language requirement (Chinese or English)")
+    p_sp.add_argument("--func", default=None, help="Optional target function name")
+    p_sp.add_argument("--template", default=None, help="Optional domain template (discount/transfer/inventory/pagination/order_state)")
+    p_sp.add_argument("--out", default=None, help="Optional output directory to write .verispec.json and _spec.py")
+    p_sp.set_defaults(handler=_cmd_specify)
+
+    p_sl = sub.add_parser("check-spec-lock", help="Verify SHA-256 tamper-evident lock on a .verispec.json file")
+    p_sl.add_argument("spec_file", help="Path to .verispec.json")
+    p_sl.set_defaults(handler=_cmd_check_spec_lock)
+
+    p_vd = sub.add_parser("vibe-diff", help="Detect AI silent tampering (dropped asserts/contracts/auth), scope drift & hallucinated imports")
+    p_vd.add_argument("target", nargs="?", default=".", help="Git repo directory or old Python file (with --new)")
+    p_vd.add_argument("--base", default="HEAD", help="Git base ref when scanning a repo (default: HEAD)")
+    p_vd.add_argument("--new", dest="new_file", default=None, help="Compare target (old file) directly against this new Python file")
+    p_vd.add_argument("--equiv", action="store_true", help="Also run Z3 behavioral equivalence checks on modified functions")
+    p_vd.set_defaults(handler=_cmd_vibe_diff)
+
+    p_wa = sub.add_parser("web-audit", help="Read-only Web/SaaS invariant scan (unauthenticated writes, IDOR, open CORS, unchecked amounts)")
+    p_wa.add_argument("target", nargs="?", default=".", help="Target Python web backend directory or file")
+    p_wa.set_defaults(handler=_cmd_web_audit)
 
     p_mcp = sub.add_parser("mcp", help="Run VeriCheck as a local stdio MCP server for coding agents")
     p_mcp.set_defaults(handler=lambda _args: run_stdio_server())

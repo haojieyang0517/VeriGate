@@ -36,12 +36,16 @@ from .pitfalls import scan_pitfalls
 from .scanner import scan_project
 from .secrets_scanner import scan_secrets
 from .spec_miner import mine_specifications
+from .specify import compile_vibe_spec
 from .specs.algorithms import list_specs
 from .stateful import run_stateful_check
 from .supply_chain import scan_supply_chain
 from .sympy_checker import analyze_file_domains, check_identity
 from .taint import scan_taint
 from .verifier import audit_spec, verify_file
+from .vibe_diff import analyze_source_pair, analyze_vibe_diff
+from .vibe_init import init_vibe_project
+from .web_audit import scan_web_invariants
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -378,6 +382,60 @@ TOOLS_MANIFEST: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "vericheck_init_vibe",
+        "description": "Generate Vibe-to-Vericoding agent rules (AGENTS.md, CLAUDE.md, .cursorrules, .mcp.json, hooks, policy) in a repository.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string"},
+                "dry_run": {"type": "boolean", "default": True},
+                "force": {"type": "boolean", "default": False},
+            },
+            "required": ["project_dir"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_specify",
+        "description": "Compile natural-language Vibe Coding requirements into a SHA-256 locked .verispec.json and @icontract skeleton.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string"},
+                "func_name": {"type": "string"},
+                "template": {"type": "string"},
+                "out_dir": {"type": "string"},
+            },
+            "required": ["prompt"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_vibe_diff",
+        "description": "Detect AI silent tampering (removed asserts, contracts, auth guards), scope drift, and hallucinated imports.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "old_code": {"type": "string"},
+                "new_code": {"type": "string"},
+                "repo_dir": {"type": "string"},
+                "base_ref": {"type": "string", "default": "HEAD"},
+                "run_equiv": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "vericheck_web_audit",
+        "description": "Strictly read-only Web/SaaS security invariant scan (unauthenticated write endpoints, IDOR, open CORS, unchecked amounts).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"target_path": {"type": "string"}},
+            "required": ["target_path"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -552,6 +610,37 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             file_path=arguments["file_path"],
             spec_name=arguments["spec_name"],
         ).to_dict()
+
+    if name == "vericheck_init_vibe":
+        return init_vibe_project(
+            project_dir=arguments["project_dir"],
+            dry_run=bool(arguments.get("dry_run", True)),
+            force=bool(arguments.get("force", False)),
+        )
+
+    if name == "vericheck_specify":
+        return compile_vibe_spec(
+            prompt_text=arguments["prompt"],
+            func_name=arguments.get("func_name"),
+            template=arguments.get("template"),
+            out_dir=arguments.get("out_dir"),
+        )
+
+    if name == "vericheck_vibe_diff":
+        if "old_code" in arguments and "new_code" in arguments:
+            return analyze_source_pair(
+                old_source=arguments["old_code"],
+                new_source=arguments["new_code"],
+                run_equiv=bool(arguments.get("run_equiv", False)),
+            ).to_dict()
+        return analyze_vibe_diff(
+            repo_dir=arguments.get("repo_dir", "."),
+            base_ref=arguments.get("base_ref", "HEAD"),
+            run_equiv=bool(arguments.get("run_equiv", False)),
+        ).to_dict()
+
+    if name == "vericheck_web_audit":
+        return scan_web_invariants(arguments["target_path"]).to_dict()
 
     raise ValueError(f"Unknown tool: {name}")
 
